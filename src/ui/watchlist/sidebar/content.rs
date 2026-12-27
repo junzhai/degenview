@@ -4,7 +4,7 @@ use super::menus::{instrument_menu, menu_width, section_menu, submenu_width};
 use super::{
     Drag, WatchlistAction, WatchlistSidebarInput, WatchlistSidebarState, centered_message,
 };
-use crate::ui::kit::focus::keys_reach;
+use crate::ui::kit::focus::{any_menu_open, keys_reach};
 
 use crate::i18n::tr;
 use crate::model::watchlist;
@@ -15,7 +15,7 @@ use crate::ui::kit;
 use crate::ui::theme;
 use crate::ui::watchlist::rows::{self, RowStyle};
 use crate::ui::watchlist::style::{self, LEADING_INSET, TRAILING_INSET};
-use eframe::egui::{self, Id, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Id, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
 
 pub(super) fn content(
     ui: &mut egui::Ui,
@@ -31,6 +31,23 @@ pub(super) fn content(
             list: list.id,
             sort,
         });
+    }
+
+    // Arrow keys step the highlight through the drawn symbol rows, stopping at both ends: the
+    // chart and detail card follow the row the way a click does. Only the person's own pick
+    // answers, and nothing else is typing or open over the list. The row stepped to is scrolled
+    // into view once its rect is known, and only as far as it needs to be.
+    let mut stepped = None;
+    if keys_reach(ui) && state.keys_armed && !state.filter_blurred && !any_menu_open(ui.ctx()) {
+        let (up, down) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::NONE, Key::ArrowUp),
+                input.consume_key(Modifiers::NONE, Key::ArrowDown),
+            )
+        });
+        if up != down {
+            stepped = step_selection(rows, state, down, actions);
+        }
     }
 
     // Order on screen is the stored order only in Manual with no filter.
@@ -82,6 +99,11 @@ pub(super) fn content(
                 };
                 previous_symbol_unlit = symbol_unlit;
                 rects.push(response.rect);
+                if stepped == Some(index) {
+                    // None, not Center: a row already in view stays put; the list moves only
+                    // when the step lands on a row the viewport cuts off or hides.
+                    ui.scroll_to_rect(response.rect, None);
+                }
 
                 if row.entry_id().is_some() {
                     if response.drag_started() {
@@ -250,6 +272,44 @@ pub(super) fn row_keys(
             state.selected_entry = None;
         }
     }
+}
+
+/// Moves the highlight one drawn symbol row up or down, stopping at the first and last row.
+/// A list with no highlighted row steps into the list from its near end. Selects the row
+/// stepped to and asks for it to be opened, as a click does; returns its index into `rows`.
+fn step_selection(
+    rows: &[Row],
+    state: &mut WatchlistSidebarState,
+    down: bool,
+    actions: &mut Vec<WatchlistAction>,
+) -> Option<usize> {
+    let symbols: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| matches!(row, Row::Instrument { .. }).then_some(index))
+        .collect();
+    let current = state.selected_entry.and_then(|id| {
+        symbols.iter().position(|&index| {
+            matches!(&rows[index], Row::Instrument { item, .. } if item.id == id)
+        })
+    });
+    let next = match current {
+        _ if symbols.is_empty() => return None,
+        Some(position) if down => (position + 1).min(symbols.len() - 1),
+        Some(position) => position.saturating_sub(1),
+        None if down => 0,
+        None => symbols.len() - 1,
+    };
+    if current == Some(next) {
+        return None;
+    }
+    let index = symbols[next];
+    let Row::Instrument { item, .. } = &rows[index] else {
+        return None;
+    };
+    state.select_entry(item.id);
+    actions.push(WatchlistAction::Open(item.clone()));
+    Some(index)
 }
 
 /// The row boundary the pointer is nearest to: before the first row whose middle is

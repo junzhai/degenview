@@ -687,6 +687,117 @@ fn keys_reach_a_selected_row_that_is_drawn() {
     );
 }
 
+/// The row the frame asked to open, if any.
+fn opened(actions: &[WatchlistAction]) -> Option<EntryId> {
+    actions.iter().find_map(|action| match action {
+        WatchlistAction::Open(item) => Some(item.id),
+        _ => None,
+    })
+}
+
+/// Arrow keys step the highlight through the symbol rows in screen order, skipping section
+/// headings, and stop at the first and last row. Each step opens its market like a click.
+#[test]
+fn arrow_keys_step_through_symbol_rows_and_stop_at_the_ends() {
+    let (list, [btc, eth, sol], _) = sample_list();
+    let lists = vec![list.clone()];
+    let ctx = egui::Context::default();
+    let mut state = primed(&ctx, &lists, btc);
+
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowDown));
+    assert_eq!(opened(&actions), Some(eth));
+    assert_eq!(state.selected_entry, Some(eth));
+
+    // SOL sits under the "Alts" heading: the heading is not a stop.
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowDown));
+    assert_eq!(opened(&actions), Some(sol));
+    assert_eq!(state.selected_entry, Some(sol));
+
+    // The last row is the end: the keys stay on it and nothing is opened again.
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowDown));
+    assert_eq!(opened(&actions), None);
+    assert_eq!(state.selected_entry, Some(sol));
+
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowUp));
+    assert_eq!(opened(&actions), Some(eth));
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowUp));
+    assert_eq!(opened(&actions), Some(btc));
+
+    // The first row is the end too.
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowUp));
+    assert_eq!(opened(&actions), None);
+    assert_eq!(state.selected_entry, Some(btc));
+}
+
+/// With no row highlighted the keys enter the drawn rows from the near end: Down picks the
+/// first, Up the last.
+#[test]
+fn arrow_keys_enter_the_list_from_the_near_end_without_a_highlight() {
+    let (mut list, [btc, eth, sol], section) = sample_list();
+    list.set_section_collapsed(section, true).unwrap();
+    let lists = vec![list.clone()];
+    let ctx = egui::Context::default();
+
+    // SOL's section is collapsed, so the highlight reconciles away while the keys stay armed.
+    let mut state = primed(&ctx, &lists, sol);
+    show_frame(&ctx, &mut state, &lists, Vec::new());
+    assert_eq!(state.selected_entry, None);
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowDown));
+    assert_eq!(opened(&actions), Some(btc));
+    assert_eq!(state.selected_entry, Some(btc));
+
+    let mut state = primed(&ctx, &lists, sol);
+    show_frame(&ctx, &mut state, &lists, Vec::new());
+    assert_eq!(state.selected_entry, None);
+    let actions = show_frame(&ctx, &mut state, &lists, key(egui::Key::ArrowUp));
+    assert_eq!(opened(&actions), Some(eth));
+    assert_eq!(state.selected_entry, Some(eth));
+}
+
+/// A row only lit because the focused chart shows its market was not picked in the list:
+/// arrows do not step from it either.
+#[test]
+fn arrow_keys_need_a_row_the_person_picked() {
+    let (list, [btc, ..], _) = sample_list();
+    let lists = vec![list.clone()];
+    let focused = list.instruments().next().unwrap().instrument.clone();
+    let ctx = egui::Context::default();
+    let mut state = WatchlistSidebarState::default();
+    state.select_list(lists[0].id);
+    show_frame_following(&ctx, &mut state, &lists, Some(&focused), Vec::new());
+    assert_eq!(state.selected_entry, Some(btc));
+    for pressed in [egui::Key::ArrowDown, egui::Key::ArrowUp] {
+        let actions = show_frame_following(&ctx, &mut state, &lists, Some(&focused), key(pressed));
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, WatchlistAction::Open(_))),
+            "{pressed:?} stepped from a row that only follows the chart"
+        );
+        assert_eq!(state.selected_entry, Some(btc));
+    }
+}
+
+/// Arrows do not step the list under a dialog over it.
+#[test]
+fn arrow_keys_never_step_under_a_dialog() {
+    let (list, [btc, ..], _) = sample_list();
+    let lists = vec![list.clone()];
+    let ctx = egui::Context::default();
+    let mut state = primed(&ctx, &lists, btc);
+    show_under_modal(&ctx, &mut state, &lists, Vec::new());
+    for pressed in [egui::Key::ArrowDown, egui::Key::ArrowUp] {
+        let actions = show_under_modal(&ctx, &mut state, &lists, key(pressed));
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, WatchlistAction::Open(_))),
+            "{pressed:?} stepped under a dialog"
+        );
+        assert_eq!(state.selected_entry, Some(btc));
+    }
+}
+
 /// One frame of the sidebar with a dialog over it.
 fn show_under_modal(
     ctx: &egui::Context,
