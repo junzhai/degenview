@@ -561,7 +561,7 @@ impl ChartWorkspace {
         let shared = self.shared_timeframe;
         if let Some(chart) = self.charts.iter_mut().find(|chart| chart.id == chart_id) {
             let timeframe = chart.timeframe_in(shared);
-            chart.chart.reset_view();
+            chart.chart.reset_view_keeping_bars();
             chart.chart.abort_drawing();
             chart.fetch(timeframe, ctx);
         }

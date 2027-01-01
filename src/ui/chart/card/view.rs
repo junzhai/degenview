@@ -645,9 +645,19 @@ impl ChartCard {
         self.forget_zoom_history();
     }
 
+    /// [`Self::reset_view`] as a market or timeframe change does: the newest bars and autoscale,
+    /// but keeping how many bars the plot shows, so a bar count set on the layout (or by the
+    /// scroll wheel) survives the switch. Local patch: upstream resets the zoom too.
+    pub fn reset_view_keeping_bars(&mut self) {
+        let visible = self.viewport.horizontal.visible;
+        self.reset_view();
+        self.viewport.horizontal.visible = visible;
+    }
+
     /// [`Self::reset_view`] as the user asks for it outside the chart's own draw (the menu row,
     /// the shortcut): linked charts follow it, as they follow the Reset button. A market or
-    /// timeframe change is not the user's navigation and calls `reset_view` itself.
+    /// timeframe change is not the user's navigation and calls
+    /// [`Self::reset_view_keeping_bars`] itself.
     pub fn reset_view_for_user(&mut self) {
         self.scroll_from.get_or_insert(self.viewport.horizontal);
         self.reset_view();

@@ -776,3 +776,29 @@ fn letters_typed_on_the_chart_leave_the_interval_box_closed() {
     type_on_chart(&mut workspace, &ctx, vec![egui::Event::Text("h".into())]);
     assert!(workspace.interval_jump.is_none());
 }
+
+/// The bar count a layout sets (the scroll-wheel zoom) is the user's view, not the market's:
+/// another timeframe or another market keeps it instead of falling back to the default.
+#[test]
+fn a_timeframe_or_market_change_keeps_the_bar_count() {
+    let ctx = egui::Context::default();
+    let (mut workspace, _first, second) = rig(&ctx);
+    workspace.set_sync(UNLINKED, &ctx);
+    for chart in &mut workspace.charts {
+        chart.chart.set_visible_candles(241);
+    }
+    workspace.pick_timeframe(Timeframe::DAY_1, &ctx);
+    assert_eq!(workspace.charts[0].chart.visible_candles(), 241);
+    assert_eq!(workspace.charts[1].chart.visible_candles(), 241);
+
+    let item = crate::model::watchlist::WatchlistInstrument::new(
+        InstrumentId::new(DataSource::DexScreener, "three"),
+        "three",
+        "three",
+    );
+    workspace.switch_chart(second, &item, &ctx);
+    assert_eq!(workspace.charts[1].chart.visible_candles(), 241);
+    // The user's Reset still goes back to the default.
+    workspace.charts[0].chart.reset_view_for_user();
+    assert_eq!(workspace.charts[0].chart.visible_candles(), 120);
+}
