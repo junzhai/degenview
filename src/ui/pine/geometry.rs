@@ -992,8 +992,9 @@ fn marker_layout(style: LabelStyle, anchor: Pos2, size: Vec2, text_above: bool) 
 /// widest neighbour's edges, measured on TradingView for every size.
 const CELL_PADDING_EM: Vec2 = Vec2::new(0.58, 0.48);
 
-/// The gap from a table to the plot's edge.
-pub const TABLE_MARGIN: f32 = 10.0;
+/// The gap from a table to the plot's edge. Local patch: pin tables flush to the corner
+/// so the My Portfolio info line sits right on the plot's bottom-left border.
+pub const TABLE_MARGIN: f32 = 0.0;
 
 /// The padding a table cell of text set at `font` points adds around it.
 pub fn cell_padding(font: f32) -> Vec2 {
